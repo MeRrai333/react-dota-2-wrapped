@@ -15,7 +15,6 @@ function normalizeRoute(pathname: string): AppRoute {
 }
 
 function parseTimeframeParam(raw: string | null): TimeframeOption {
-  if (raw === 'all') return 'all';
   if (raw && /^\d{4}$/.test(raw)) {
     const parsed = Number(raw);
     if (AVAILABLE_YEARS.includes(parsed)) return parsed;

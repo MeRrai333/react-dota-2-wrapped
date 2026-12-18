@@ -16,10 +16,8 @@ interface WrappedStoryProps {
   onNavigate: (path: AppRoute) => void;
 }
 
-const TIMEFRAMES: Array<{ value: TimeframeOption; shortLabel: string }> = [
-  ...AVAILABLE_YEARS.map((year) => ({ value: year, shortLabel: String(year) })),
-  { value: 'all', shortLabel: 'All' },
-];
+const TIMEFRAMES: Array<{ value: TimeframeOption; shortLabel: string }> =
+  AVAILABLE_YEARS.map((year) => ({ value: year, shortLabel: String(year) }));
 
 export function WrappedStory({
   report,

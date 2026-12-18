@@ -57,8 +57,8 @@ export function AboutPage({ onNavigate }: InfoPageProps) {
           <p>
             Dota 2 Wrapped turns any public Dota 2 match history into a
             chapter-by-chapter visual recap — covering playtime, win-rate
-            splits, signature heroes, tough matchups, core item builds, chat
-            wheel moments, and a downloadable 9:16 PNG poster.
+            splits, signature heroes, tough matchups, core item builds, queue
+            &amp; patch trends, and a downloadable 9:16 PNG poster.
           </p>
         </section>
 
@@ -84,8 +84,8 @@ export function AboutPage({ onNavigate }: InfoPageProps) {
           <ul>
             <li>
               <strong>Year Filtering &amp; Turbo Mode:</strong> Queries include
-              <code>significant=0</code> so Turbo matches and casual modes are
-              counted alongside ranked and unranked games.
+              <code>significant=0</code> so Ranked, Unranked, and Turbo matches
+              are all counted evenly across the selected year.
             </li>
             <li>
               <strong>Favorite Lane vs. Favorite Role:</strong> Lane stats come
@@ -95,16 +95,17 @@ export function AboutPage({ onNavigate }: InfoPageProps) {
               match never skews the result.
             </li>
             <li>
-              <strong>Most Bought Items:</strong> Aggregates end-of-match item
-              slots across up to 1,000 matches in your selected timeframe while
-              filtering out consumables (such as Tango, Clarities, Wards, and TP
-              Scrolls) and recipes.
+              <strong>Most Bought Items &amp; Match Records:</strong>{' '}
+              Paginates through your match history in the selected year (up to
+              10,000 matches) to compute streaks, single-match records, play
+              schedule, and top non-consumable items (filtering out items such as
+              Tango, Clarities, Wards, TP Scrolls, and recipes).
             </li>
             <li>
-              <strong>Dewards &amp; Chat Wheel:</strong> Sampled from your
-              recent parsed replays in the selected timeframe, with automatic
-              fallback to your all-chat word cloud when replay chat wheel data is
-              unavailable.
+              <strong>Playstyle &amp; Trivia:</strong> Queue split, hero
+              versatility, attribute affinity, best patch, home server, and
+              completion rate are derived from all-match totals and counts so
+              unparsed Unranked and Turbo games are never left out.
             </li>
           </ul>
         </section>

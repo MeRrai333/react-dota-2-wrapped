@@ -22,10 +22,8 @@ const FEATURED_PLAYERS = [
   { name: 'Arteezy', id: 86745912, tag: 'Carry Icon' },
 ];
 
-const TIMEFRAMES: Array<{ value: TimeframeOption; label: string }> = [
-  ...AVAILABLE_YEARS.map((year) => ({ value: year, label: String(year) })),
-  { value: 'all', label: 'All Time' },
-];
+const TIMEFRAMES: Array<{ value: TimeframeOption; label: string }> =
+  AVAILABLE_YEARS.map((year) => ({ value: year, label: String(year) }));
 
 export function LandingScreen({
   initialTimeframe,

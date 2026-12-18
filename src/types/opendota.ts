@@ -1,8 +1,14 @@
-export type TimeframeOption = 'all' | number;
+export type TimeframeOption = number;
+
+export const START_YEAR = 2024;
 
 export const AVAILABLE_YEARS: number[] = (() => {
   const currentYear = new Date().getUTCFullYear();
-  return [currentYear, currentYear - 1, currentYear - 2];
+  const years: number[] = [];
+  for (let year = currentYear; year >= START_YEAR; year -= 1) {
+    years.push(year);
+  }
+  return years;
 })();
 
 export interface OpenDotaPlayerResponse {
@@ -100,46 +106,58 @@ export interface OpenDotaRecentMatch {
   version?: number | null;
 }
 
-export interface ChatWheelConstant {
+export interface OpenDotaPatchConstant {
   id: number;
-  name?: string;
-  label?: string;
-  message?: string;
-  image?: string;
-  all_chat?: boolean;
+  name: string;
+  date?: string;
 }
 
-export interface OpenDotaWordCloud {
-  my_word_counts?: Record<string, number>;
-  all_word_counts?: Record<string, number>;
-}
-
-export interface OpenDotaMatchPlayer {
-  account_id?: number | null;
-  player_slot: number;
-  observer_kills?: number | null;
-  sentry_kills?: number | null;
-  firstblood_claimed?: number | null;
-}
-
-export interface OpenDotaMatchChatEntry {
-  time?: number;
-  type?: string;
-  key?: string | number;
-  slot?: number;
-  player_slot?: number;
-}
-
-export interface OpenDotaMatchDetail {
-  match_id: number;
-  players?: OpenDotaMatchPlayer[];
-  chat?: OpenDotaMatchChatEntry[];
-}
-
-export interface TopChatWheelEntry {
+export interface QueueBreakdownEntry {
   key: string;
   label: string;
-  count: number;
+  games: number;
+  win: number;
+  sharePct: number;
+  winrate: number;
+}
+
+export interface AttributeBreakdownEntry {
+  attr: string;
+  label: string;
+  games: number;
+  win: number;
+  sharePct: number;
+  winrate: number;
+}
+
+export interface PatchHighlight {
+  id: string;
+  name: string;
+  games: number;
+  win: number;
+  winrate: number;
+}
+
+export interface RegionHighlight {
+  id: string;
+  name: string;
+  games: number;
+  win: number;
+  sharePct: number;
+  winrate: number;
+}
+
+export interface PlayScheduleSummary {
+  personaLabel: string;
+  peakWindowLabel: string;
+  peakWindowPct: number;
+  bestDayLabel: string | null;
+  bestDayWinrate: number;
+  bestDayGames: number;
+  busiestMonthLabel: string | null;
+  busiestMonthGames: number;
+  completionPct: number;
+  abandonCount: number;
 }
 
 export interface OpenDotaHeroStat {
@@ -248,7 +266,6 @@ export interface OpenDotaMatchItemsRow {
   deaths?: number | null;
   assists?: number | null;
   duration?: number | null;
-  multi_kills?: Record<string, number> | null;
   item_0?: number | null;
   item_1?: number | null;
   item_2?: number | null;
@@ -335,19 +352,17 @@ export interface WrappedReport {
     totalDenies: number;
   };
   trivia: {
-    observerWards: number;
-    sentryWards: number;
-    totalWards: number;
     denies: number;
-    dewards: number;
-    dewardsSampledMatches: number;
-    tpScrolls: number;
-    rapiers: number;
-    courierKills: number;
-    pings: number;
-    stunsSeconds: number;
-    topChatWheel: TopChatWheelEntry[];
-    chatWheelSource: 'chatwheel' | 'wordcloud' | 'none';
+    queuePrimary: QueueBreakdownEntry | null;
+    queueBreakdown: QueueBreakdownEntry[];
+    uniqueHeroes: number;
+    totalHeroRoster: number;
+    top3HeroSharePct: number;
+    topAttribute: AttributeBreakdownEntry | null;
+    attributeBreakdown: AttributeBreakdownEntry[];
+    bestPatch: PatchHighlight | null;
+    homeRegion: RegionHighlight | null;
+    schedule: PlayScheduleSummary;
   };
   archetype: {
     title: string;
@@ -367,14 +382,11 @@ export interface WrappedReport {
   records: {
     maxWinStreak: number;
     maxLoseStreak: number;
-    firstBloods: number;
-    firstBloodSampledMatches: number;
-    tripleKills: number;
-    ultraKills: number;
-    rampages: number;
-    parsedMultiKillMatches: number;
     mostKillsMatch: MatchRecordHighlight | null;
     mostDeathsMatch: MatchRecordHighlight | null;
     longestMatch: MatchRecordHighlight | null;
+    fastestWinMatch: MatchRecordHighlight | null;
+    bestKdaMatch: (MatchRecordHighlight & { kdaRatio: number }) | null;
+    mostAssistsMatch: MatchRecordHighlight | null;
   };
 }

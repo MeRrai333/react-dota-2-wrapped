@@ -956,59 +956,42 @@ export function ChapterSlides({
             />
           </div>
 
-          <div className="stat-grid-4">
-            <div className="glass-panel">
-              <span className="stat-label">First Bloods</span>
-              <span className="stat-value tabular-nums" style={{ color: 'var(--electric-coral)' }}>
-                {report.records.firstBloodSampledMatches > 0
-                  ? report.records.firstBloods.toLocaleString('en-US')
-                  : 'N/A'}
-              </span>
-              <span className="stat-sub tabular-nums">
-                {report.records.firstBloodSampledMatches > 0
-                  ? `Last ${report.records.firstBloodSampledMatches} parsed`
-                  : 'No parsed replays'}
-              </span>
-            </div>
-
-            <div className="glass-panel">
-              <span className="stat-label">Triple Kills</span>
-              <span className="stat-value tabular-nums">
-                {report.records.parsedMultiKillMatches > 0
-                  ? report.records.tripleKills.toLocaleString('en-US')
-                  : 'N/A'}
-              </span>
-              <span className="stat-sub tabular-nums">
-                {report.records.parsedMultiKillMatches > 0
-                  ? `${report.records.parsedMultiKillMatches} parsed matches`
-                  : 'No parsed replays'}
-              </span>
-            </div>
-
-            <div className="glass-panel">
-              <span className="stat-label">Ultra Kills</span>
-              <span className="stat-value tabular-nums" style={{ color: 'var(--radiant-teal)' }}>
-                {report.records.parsedMultiKillMatches > 0
-                  ? report.records.ultraKills.toLocaleString('en-US')
-                  : 'N/A'}
-              </span>
-              <span className="stat-sub">4-kill sprees</span>
-            </div>
-
-            <div className="glass-panel">
-              <span className="stat-label">Rampages</span>
-              <span className="stat-value tabular-nums" style={{ color: 'var(--aegis-gold)' }}>
-                {report.records.parsedMultiKillMatches > 0
-                  ? report.records.rampages.toLocaleString('en-US')
-                  : 'N/A'}
-              </span>
-              <span className="stat-sub">5-hero team wipes</span>
-            </div>
+          <div className="stat-grid-3">
+            <RecordMatchCard
+              label="Fastest Win"
+              headlineValue={
+                report.records.fastestWinMatch
+                  ? formatDurationLong(report.records.fastestWinMatch.durationSec)
+                  : 'N/A'
+              }
+              accentColor="var(--radiant-teal)"
+              record={report.records.fastestWinMatch}
+            />
+            <RecordMatchCard
+              label="Best KDA Match"
+              headlineValue={
+                report.records.bestKdaMatch
+                  ? `${report.records.bestKdaMatch.kdaRatio.toFixed(1)} KDA`
+                  : 'N/A'
+              }
+              accentColor="var(--acid-lime)"
+              record={report.records.bestKdaMatch}
+            />
+            <RecordMatchCard
+              label="Most Assists Match"
+              headlineValue={
+                report.records.mostAssistsMatch
+                  ? `${report.records.mostAssistsMatch.assists} assists`
+                  : 'N/A'
+              }
+              accentColor="var(--aegis-gold)"
+              record={report.records.mostAssistsMatch}
+            />
           </div>
         </div>
       </section>
 
-      {/* 10 — Playstyle & Unhinged Trivia */}
+      {/* 10 — Playstyle & Trivia */}
       <section
         id="chapter-trivia"
         data-active={activeChapterId === 'chapter-trivia' ? 'true' : 'false'}
@@ -1040,87 +1023,116 @@ export function ChapterSlides({
 
           <div className="stat-grid-3">
             <div className="glass-panel">
-              <span className="stat-label">Creep Denies</span>
-              <span className="stat-value tabular-nums">
-                {formatCompact(report.trivia.denies)}
-              </span>
-              <span className="stat-sub">Gold &amp; XP stolen in lane</span>
-            </div>
-            <div className="glass-panel">
-              <span className="stat-label">Dewards</span>
-              <span className="stat-value tabular-nums">
-                {report.trivia.dewardsSampledMatches > 0
-                  ? report.trivia.dewards.toLocaleString('en-US')
+              <span className="stat-label">Queue Split</span>
+              <span className="stat-value" style={{ fontSize: '1.55rem' }}>
+                {report.trivia.queuePrimary
+                  ? `${report.trivia.queuePrimary.label} (${report.trivia.queuePrimary.sharePct.toFixed(0)}%)`
                   : 'N/A'}
               </span>
               <span className="stat-sub tabular-nums">
-                {report.trivia.dewardsSampledMatches > 0
-                  ? `Across last ${report.trivia.dewardsSampledMatches} parsed matches`
-                  : 'No parsed replays in window'}
+                {report.trivia.queueBreakdown.length > 0
+                  ? report.trivia.queueBreakdown
+                      .slice(0, 3)
+                      .map((q) => `${q.label} ${q.winrate.toFixed(0)}% WR`)
+                      .join(' • ')
+                  : 'No mode breakdown'}
               </span>
             </div>
             <div className="glass-panel">
-              <span className="stat-label">Wards Bought</span>
+              <span className="stat-label">Hero Versatility</span>
               <span className="stat-value tabular-nums">
-                {formatCompact(report.trivia.totalWards)}
+                {report.trivia.uniqueHeroes.toLocaleString('en-US')}{' '}
+                {report.trivia.uniqueHeroes === 1 ? 'Hero' : 'Heroes'}
               </span>
               <span className="stat-sub tabular-nums">
-                {formatCompact(report.trivia.observerWards)} Obs •{' '}
-                {formatCompact(report.trivia.sentryWards)} Sentry
+                {report.trivia.totalHeroRoster > 0
+                  ? `${report.trivia.uniqueHeroes}/${report.trivia.totalHeroRoster} roster • Top 3 = ${report.trivia.top3HeroSharePct.toFixed(0)}%`
+                  : `Top 3 = ${report.trivia.top3HeroSharePct.toFixed(0)}% of matches`}
+              </span>
+            </div>
+            <div className="glass-panel">
+              <span className="stat-label">Attribute Affinity</span>
+              <span className="stat-value" style={{ fontSize: '1.55rem' }}>
+                {report.trivia.topAttribute
+                  ? report.trivia.topAttribute.label
+                  : 'N/A'}
+              </span>
+              <span className="stat-sub tabular-nums">
+                {report.trivia.topAttribute
+                  ? `${report.trivia.topAttribute.sharePct.toFixed(0)}% of games • ${report.trivia.topAttribute.winrate.toFixed(1)}% WR`
+                  : 'No attribute data'}
               </span>
             </div>
           </div>
 
           <div className="stat-grid-3">
             <div className="glass-panel">
-              <span className="stat-label">TP Scrolls</span>
-              <span className="stat-value tabular-nums">
-                {formatCompact(report.trivia.tpScrolls)}
+              <span className="stat-label">Best Patch</span>
+              <span className="stat-value tabular-nums" style={{ fontSize: '1.55rem' }}>
+                {report.trivia.bestPatch ? report.trivia.bestPatch.name : 'N/A'}
               </span>
-              <span className="stat-sub">Parsed match purchases</span>
+              <span className="stat-sub tabular-nums">
+                {report.trivia.bestPatch
+                  ? `${report.trivia.bestPatch.winrate.toFixed(1)}% WR across ${report.trivia.bestPatch.games.toLocaleString('en-US')} games`
+                  : 'No patch data'}
+              </span>
             </div>
             <div className="glass-panel">
-              <span className="stat-label">Map Pings</span>
-              <span className="stat-value tabular-nums">
-                {formatCompact(report.trivia.pings)}
+              <span className="stat-label">Home Server</span>
+              <span className="stat-value" style={{ fontSize: '1.55rem' }}>
+                {report.trivia.homeRegion ? report.trivia.homeRegion.name : 'N/A'}
               </span>
-              <span className="stat-sub">Well Played! / Missing!</span>
+              <span className="stat-sub tabular-nums">
+                {report.trivia.homeRegion
+                  ? `${report.trivia.homeRegion.sharePct.toFixed(0)}% of games • ${report.trivia.homeRegion.winrate.toFixed(1)}% WR`
+                  : 'No region data'}
+              </span>
             </div>
             <div className="glass-panel">
-              <span className="stat-label">Rapiers &amp; Couriers</span>
+              <span className="stat-label">Creep Denies</span>
               <span className="stat-value tabular-nums">
-                {report.trivia.rapiers.toLocaleString('en-US')} /{' '}
-                {report.trivia.courierKills.toLocaleString('en-US')}
+                {formatCompact(report.trivia.denies)}
               </span>
-              <span className="stat-sub">Divine Rapiers / Snipes</span>
+              <span className="stat-sub">Gold &amp; XP stolen in lane</span>
             </div>
           </div>
 
           <div className="glass-panel">
-            <span className="stat-label">
-              {report.trivia.chatWheelSource === 'wordcloud'
-                ? 'Top 3 All-Chat Words'
-                : 'Top 3 Chat Wheel'}
-            </span>
-            {report.trivia.topChatWheel.length > 0 ? (
-              <div className="chatwheel-list">
-                {report.trivia.topChatWheel.map((item, idx) => (
-                  <div key={item.key} className="chatwheel-item">
-                    <span className="chatwheel-rank">#{idx + 1}</span>
-                    <span className="chatwheel-label" title={item.label}>
-                      {item.label}
-                    </span>
-                    <span className="chatwheel-count tabular-nums">
-                      {item.count}×
-                    </span>
-                  </div>
-                ))}
+            <span className="stat-label">Play Schedule &amp; Discipline</span>
+            <div className="schedule-list">
+              <div className="schedule-item">
+                <span className="schedule-tag">Peak Hours</span>
+                <span className="schedule-value">
+                  {report.trivia.schedule.personaLabel}
+                </span>
+                <span className="schedule-sub tabular-nums">
+                  {report.trivia.schedule.peakWindowLabel} ({report.trivia.schedule.peakWindowPct.toFixed(0)}% of games)
+                </span>
               </div>
-            ) : (
-              <p className="stat-sub">
-                No parsed chat wheel or all-chat history available in this timeframe.
-              </p>
-            )}
+              <div className="schedule-item">
+                <span className="schedule-tag">Best Day</span>
+                <span className="schedule-value">
+                  {report.trivia.schedule.bestDayLabel ?? 'N/A'}
+                </span>
+                <span className="schedule-sub tabular-nums">
+                  {report.trivia.schedule.bestDayLabel
+                    ? `${report.trivia.schedule.bestDayWinrate.toFixed(1)}% WR across ${report.trivia.schedule.bestDayGames.toLocaleString('en-US')} games`
+                    : 'Not enough match timestamps'}
+                </span>
+              </div>
+              <div className="schedule-item">
+                <span className="schedule-tag">Completion &amp; Peak Month</span>
+                <span className="schedule-value tabular-nums">
+                  {report.trivia.schedule.completionPct.toFixed(1)}% Clean
+                </span>
+                <span className="schedule-sub tabular-nums">
+                  {report.trivia.schedule.abandonCount} {report.trivia.schedule.abandonCount === 1 ? 'abandon' : 'abandons'}
+                  {report.trivia.schedule.busiestMonthLabel
+                    ? ` • Busiest: ${report.trivia.schedule.busiestMonthLabel} (${report.trivia.schedule.busiestMonthGames}g)`
+                    : ''}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </section>

@@ -1,11 +1,10 @@
 import type {
-  ChatWheelConstant,
   OpenDotaCountBucket,
   OpenDotaCounts,
   OpenDotaHeroStat,
   OpenDotaItemConstant,
-  OpenDotaMatchDetail,
   OpenDotaMatchItemsRow,
+  OpenDotaPatchConstant,
   OpenDotaPeer,
   OpenDotaPlayerHero,
   OpenDotaPlayerResponse,
@@ -13,7 +12,6 @@ import type {
   OpenDotaSearchResult,
   OpenDotaTotalEntry,
   OpenDotaWinLoss,
-  OpenDotaWordCloud,
   TimeframeOption,
   WrappedReport,
 } from '../types/opendota';
@@ -21,12 +19,14 @@ import { buildWrappedReport } from '../utils/wrappedStats';
 
 const API_BASE = 'https://api.opendota.com/api';
 const HERO_CACHE_KEY = 'dota2_wrapped_herostats_v1';
-const CHAT_WHEEL_CACHE_KEY = 'dota2_wrapped_chatwheel_v1';
 const ITEMS_CACHE_KEY = 'dota2_wrapped_items_v1';
+const PATCH_CACHE_KEY = 'dota2_wrapped_patches_v1';
+const REGION_CACHE_KEY = 'dota2_wrapped_regions_v1';
 const CONSTANTS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const STEAM64_OFFSET = 76561197960265728n;
 const DAY_MS = 86_400_000;
-const MAX_PARSED_MATCH_SAMPLE = 6;
+const MATCH_PAGE_SIZE = 1000;
+const MAX_MATCH_PAGES = 10;
 
 interface PeriodSnapshot {
   wl: OpenDotaWinLoss;
@@ -36,21 +36,13 @@ interface PeriodSnapshot {
   peers: OpenDotaPeer[];
 }
 
-interface ParsedMatchSample {
-  dewards: number;
-  firstBloods: number;
-  sampledMatches: number;
-  chatWheelCounts: Record<string, number>;
-}
-
 let heroMapMemoryCache: Record<number, OpenDotaHeroStat> | null = null;
-let chatWheelMemoryCache: Record<string, ChatWheelConstant> | null = null;
 let itemMapMemoryCache: Record<number, OpenDotaItemConstant> | null = null;
+let patchMapMemoryCache: Record<string, string> | null = null;
+let regionMapMemoryCache: Record<string, string> | null = null;
 const playerProfileCache = new Map<number, OpenDotaPlayerResponse>();
 const recentMatchesCache = new Map<number, OpenDotaRecentMatch[]>();
-const matchDetailCache = new Map<number, OpenDotaMatchDetail | null>();
 const matchItemsCache = new Map<string, OpenDotaMatchItemsRow[]>();
-const wordCloudCache = new Map<string, OpenDotaWordCloud | null>();
 const snapshotCache = new Map<string, PeriodSnapshot>();
 const reportCache = new Map<string, WrappedReport>();
 
@@ -139,23 +131,35 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function fetchHeroStats(): Promise<Record<number, OpenDotaHeroStat>> {
-  if (heroMapMemoryCache) return heroMapMemoryCache;
-
+function readConstantCache<T>(key: string): T | null {
   try {
-    const cachedRaw = localStorage.getItem(HERO_CACHE_KEY);
-    if (cachedRaw) {
-      const parsed = JSON.parse(cachedRaw) as {
-        timestamp: number;
-        data: Record<number, OpenDotaHeroStat>;
-      };
-      if (Date.now() - parsed.timestamp < CONSTANTS_CACHE_TTL_MS && parsed.data) {
-        heroMapMemoryCache = parsed.data;
-        return parsed.data;
-      }
+    const cachedRaw = localStorage.getItem(key);
+    if (!cachedRaw) return null;
+    const parsed = JSON.parse(cachedRaw) as { timestamp: number; data: T };
+    if (Date.now() - parsed.timestamp < CONSTANTS_CACHE_TTL_MS && parsed.data) {
+      return parsed.data;
     }
   } catch {
     // Ignore localStorage read/parse issues
+  }
+  return null;
+}
+
+function writeConstantCache<T>(key: string, data: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify({ timestamp: Date.now(), data }));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export async function fetchHeroStats(): Promise<Record<number, OpenDotaHeroStat>> {
+  if (heroMapMemoryCache) return heroMapMemoryCache;
+
+  const cached = readConstantCache<Record<number, OpenDotaHeroStat>>(HERO_CACHE_KEY);
+  if (cached) {
+    heroMapMemoryCache = cached;
+    return cached;
   }
 
   const list = await fetchJson<OpenDotaHeroStat[]>(`${API_BASE}/heroStats`);
@@ -164,54 +168,55 @@ export async function fetchHeroStats(): Promise<Record<number, OpenDotaHeroStat>
     map[hero.id] = hero;
   }
   heroMapMemoryCache = map;
-
-  try {
-    localStorage.setItem(
-      HERO_CACHE_KEY,
-      JSON.stringify({ timestamp: Date.now(), data: map }),
-    );
-  } catch {
-    // Ignore quota errors
-  }
-
+  writeConstantCache(HERO_CACHE_KEY, map);
   return map;
 }
 
-export async function fetchChatWheelConstants(): Promise<
-  Record<string, ChatWheelConstant>
-> {
-  if (chatWheelMemoryCache) return chatWheelMemoryCache;
+export async function fetchPatchConstants(): Promise<Record<string, string>> {
+  if (patchMapMemoryCache) return patchMapMemoryCache;
 
-  try {
-    const cachedRaw = localStorage.getItem(CHAT_WHEEL_CACHE_KEY);
-    if (cachedRaw) {
-      const parsed = JSON.parse(cachedRaw) as {
-        timestamp: number;
-        data: Record<string, ChatWheelConstant>;
-      };
-      if (Date.now() - parsed.timestamp < CONSTANTS_CACHE_TTL_MS && parsed.data) {
-        chatWheelMemoryCache = parsed.data;
-        return parsed.data;
-      }
-    }
-  } catch {
-    // Ignore localStorage errors
+  const cached = readConstantCache<Record<string, string>>(PATCH_CACHE_KEY);
+  if (cached) {
+    patchMapMemoryCache = cached;
+    return cached;
   }
 
   try {
-    const data = await fetchJson<Record<string, ChatWheelConstant>>(
-      `${API_BASE}/constants/chat_wheel`,
+    const list = await fetchJson<OpenDotaPatchConstant[]>(
+      `${API_BASE}/constants/patch`,
+    );
+    const map: Record<string, string> = {};
+    if (Array.isArray(list)) {
+      for (const patch of list) {
+        if (patch && typeof patch.id === 'number' && patch.name) {
+          map[String(patch.id)] = patch.name;
+        }
+      }
+    }
+    patchMapMemoryCache = map;
+    writeConstantCache(PATCH_CACHE_KEY, map);
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+export async function fetchRegionConstants(): Promise<Record<string, string>> {
+  if (regionMapMemoryCache) return regionMapMemoryCache;
+
+  const cached = readConstantCache<Record<string, string>>(REGION_CACHE_KEY);
+  if (cached) {
+    regionMapMemoryCache = cached;
+    return cached;
+  }
+
+  try {
+    const data = await fetchJson<Record<string, string>>(
+      `${API_BASE}/constants/region`,
     );
     const map = data && typeof data === 'object' ? data : {};
-    chatWheelMemoryCache = map;
-    try {
-      localStorage.setItem(
-        CHAT_WHEEL_CACHE_KEY,
-        JSON.stringify({ timestamp: Date.now(), data: map }),
-      );
-    } catch {
-      // Ignore quota errors
-    }
+    regionMapMemoryCache = map;
+    writeConstantCache(REGION_CACHE_KEY, map);
     return map;
   } catch {
     return {};
@@ -223,20 +228,10 @@ export async function fetchItemConstants(): Promise<
 > {
   if (itemMapMemoryCache) return itemMapMemoryCache;
 
-  try {
-    const cachedRaw = localStorage.getItem(ITEMS_CACHE_KEY);
-    if (cachedRaw) {
-      const parsed = JSON.parse(cachedRaw) as {
-        timestamp: number;
-        data: Record<number, OpenDotaItemConstant>;
-      };
-      if (Date.now() - parsed.timestamp < CONSTANTS_CACHE_TTL_MS && parsed.data) {
-        itemMapMemoryCache = parsed.data;
-        return parsed.data;
-      }
-    }
-  } catch {
-    // Ignore localStorage errors
+  const cached = readConstantCache<Record<number, OpenDotaItemConstant>>(ITEMS_CACHE_KEY);
+  if (cached) {
+    itemMapMemoryCache = cached;
+    return cached;
   }
 
   try {
@@ -259,14 +254,7 @@ export async function fetchItemConstants(): Promise<
       }
     }
     itemMapMemoryCache = map;
-    try {
-      localStorage.setItem(
-        ITEMS_CACHE_KEY,
-        JSON.stringify({ timestamp: Date.now(), data: map }),
-      );
-    } catch {
-      // Ignore quota errors
-    }
+    writeConstantCache(ITEMS_CACHE_KEY, map);
     return map;
   } catch {
     return {};
@@ -282,16 +270,16 @@ async function fetchMatchItemsInRange(
   const cached = matchItemsCache.get(cacheKey);
   if (cached) return cached;
 
-  const dateDays =
-    timeframe === 'all' ? null : daysSinceYearStart(timeframe, nowMs);
+  const dateDays = daysSinceYearStart(timeframe, nowMs);
   const baseQuery = buildQuery(dateDays);
+  const yearStartSec = Date.UTC(timeframe, 0, 1) / 1000;
+  const yearEndSec = Date.UTC(timeframe + 1, 0, 1) / 1000;
   const projects = [
     'hero_id',
     'kills',
     'deaths',
     'assists',
     'duration',
-    'multi_kills',
     'item_0',
     'item_1',
     'item_2',
@@ -301,24 +289,38 @@ async function fetchMatchItemsInRange(
   ]
     .map((p) => `project=${p}`)
     .join('&');
-  const url = `${API_BASE}/players/${accountId}/matches${baseQuery}&limit=1000&${projects}`;
 
-  try {
-    const rows = await fetchJson<OpenDotaMatchItemsRow[]>(url);
-    const list = Array.isArray(rows) ? rows : [];
-    const filtered =
-      timeframe === 'all'
-        ? list
-        : list.filter((m) => {
-            const startSec = Date.UTC(timeframe, 0, 1) / 1000;
-            const endSec = Date.UTC(timeframe + 1, 0, 1) / 1000;
-            return m.start_time >= startSec && m.start_time < endSec;
-          });
-    matchItemsCache.set(cacheKey, filtered);
-    return filtered;
-  } catch {
-    return [];
+  const collected: OpenDotaMatchItemsRow[] = [];
+
+  for (let page = 0; page < MAX_MATCH_PAGES; page += 1) {
+    const offset = page * MATCH_PAGE_SIZE;
+    const url = `${API_BASE}/players/${accountId}/matches${baseQuery}&limit=${MATCH_PAGE_SIZE}&offset=${offset}&${projects}`;
+
+    try {
+      const rows = await fetchJson<OpenDotaMatchItemsRow[]>(url);
+      if (!Array.isArray(rows) || rows.length === 0) break;
+
+      for (const m of rows) {
+        if (m.start_time >= yearStartSec && m.start_time < yearEndSec) {
+          collected.push(m);
+        }
+      }
+
+      const oldestInPage = rows[rows.length - 1];
+      if (
+        rows.length < MATCH_PAGE_SIZE ||
+        (oldestInPage && oldestInPage.start_time < yearStartSec)
+      ) {
+        break;
+      }
+    } catch {
+      // Keep any pages collected so far if a later page hits a transient error
+      break;
+    }
   }
+
+  matchItemsCache.set(cacheKey, collected);
+  return collected;
 }
 
 export async function searchPlayers(
@@ -357,97 +359,6 @@ async function fetchRecentMatches(
   const safe = Array.isArray(list) ? list : [];
   recentMatchesCache.set(accountId, safe);
   return safe;
-}
-
-async function fetchMatchDetailSafe(
-  matchId: number,
-): Promise<OpenDotaMatchDetail | null> {
-  if (!isValidPositiveInt(matchId)) return null;
-  if (matchDetailCache.has(matchId)) {
-    return matchDetailCache.get(matchId) ?? null;
-  }
-  try {
-    const detail = await fetchJson<OpenDotaMatchDetail>(
-      `${API_BASE}/matches/${matchId}`,
-    );
-    matchDetailCache.set(matchId, detail);
-    return detail;
-  } catch {
-    matchDetailCache.set(matchId, null);
-    return null;
-  }
-}
-
-async function fetchParsedMatchSample(
-  accountId: number,
-  recentMatchesInRange: OpenDotaRecentMatch[],
-): Promise<ParsedMatchSample> {
-  const parsedCandidates = recentMatchesInRange
-    .filter((m) => m.version !== null && m.version !== undefined)
-    .slice(0, MAX_PARSED_MATCH_SAMPLE);
-
-  if (parsedCandidates.length === 0) {
-    return { dewards: 0, firstBloods: 0, sampledMatches: 0, chatWheelCounts: {} };
-  }
-
-  const details = await Promise.all(
-    parsedCandidates.map((m) => fetchMatchDetailSafe(m.match_id)),
-  );
-
-  let dewards = 0;
-  let firstBloods = 0;
-  let sampledMatches = 0;
-  const chatWheelCounts: Record<string, number> = {};
-
-  details.forEach((detail, idx) => {
-    if (!detail?.players) return;
-    const refMatch = parsedCandidates[idx];
-    const playerEntry =
-      detail.players.find((p) => p.account_id === accountId) ??
-      detail.players.find((p) => p.player_slot === refMatch.player_slot);
-
-    if (!playerEntry) return;
-    sampledMatches += 1;
-    dewards +=
-      (playerEntry.observer_kills ?? 0) + (playerEntry.sentry_kills ?? 0);
-    firstBloods += playerEntry.firstblood_claimed ?? 0;
-
-    if (Array.isArray(detail.chat)) {
-      for (const chat of detail.chat) {
-        if (
-          chat.type === 'chatwheel' &&
-          chat.key !== undefined &&
-          chat.key !== null &&
-          chat.player_slot === playerEntry.player_slot
-        ) {
-          const key = String(chat.key);
-          chatWheelCounts[key] = (chatWheelCounts[key] ?? 0) + 1;
-        }
-      }
-    }
-  });
-
-  return { dewards, firstBloods, sampledMatches, chatWheelCounts };
-}
-
-async function fetchWordCloudSafe(
-  accountId: number,
-  dateDays: number | null,
-): Promise<OpenDotaWordCloud | null> {
-  const cacheKey = `${accountId}:${dateDays ?? 'all'}`;
-  if (wordCloudCache.has(cacheKey)) {
-    return wordCloudCache.get(cacheKey) ?? null;
-  }
-  try {
-    const wc = await fetchJson<OpenDotaWordCloud>(
-      `${API_BASE}/players/${accountId}/wordcloud${buildQuery(dateDays)}`,
-    );
-    wordCloudCache.set(cacheKey, wc);
-    return wc;
-  } catch {
-    wordCloudCache.set(cacheKey, null);
-    return null;
-  }
 }
 
 async function fetchPeriodSnapshot(
@@ -625,9 +536,6 @@ export async function fetchWrappedData(
   const currentYear = new Date(nowMs).getUTCFullYear();
 
   const snapshotPromise: Promise<PeriodSnapshot> = (() => {
-    if (timeframe === 'all') {
-      return fetchPeriodSnapshot(accountId, null);
-    }
     if (timeframe >= currentYear) {
       return fetchPeriodSnapshot(
         accountId,
@@ -642,29 +550,24 @@ export async function fetchWrappedData(
     ]).then(([startSnap, endSnap]) => subtractSnapshots(startSnap, endSnap));
   })();
 
-  const wordCloudDays =
-    timeframe === 'all'
-      ? null
-      : daysSinceYearStart(Math.min(timeframe, currentYear), nowMs);
-
   const [
     player,
     snapshot,
     recentMatchesRaw,
     heroMap,
-    chatWheelConstants,
     itemMap,
+    patchMap,
+    regionMap,
     matchItems,
-    wordCloud,
   ] = await Promise.all([
     fetchPlayerProfile(accountId),
     snapshotPromise,
     fetchRecentMatches(accountId),
     fetchHeroStats(),
-    fetchChatWheelConstants(),
     fetchItemConstants(),
+    fetchPatchConstants(),
+    fetchRegionConstants(),
     fetchMatchItemsInRange(accountId, timeframe, nowMs),
-    fetchWordCloudSafe(accountId, wordCloudDays),
   ]);
 
   if (!player?.profile?.account_id) {
@@ -676,23 +579,16 @@ export async function fetchWrappedData(
 
   const totalGames = (snapshot.wl.win || 0) + (snapshot.wl.lose || 0);
   if (totalGames === 0) {
-    const windowText =
-      timeframe === 'all' ? 'all-time history' : `year ${timeframe}`;
     throw new OpenDotaError(
-      `No public match data found for ${player.profile.personaname || accountId} in ${windowText}. Try another year or "All Time".`,
+      `No public match data found for ${player.profile.personaname || accountId} in year ${timeframe}. Try another year.`,
     );
   }
 
-  const recentMatches =
-    timeframe === 'all'
-      ? recentMatchesRaw
-      : recentMatchesRaw.filter((m) => {
-          const startSec = Date.UTC(timeframe, 0, 1) / 1000;
-          const endSec = Date.UTC(timeframe + 1, 0, 1) / 1000;
-          return m.start_time >= startSec && m.start_time < endSec;
-        });
-
-  const parsedSample = await fetchParsedMatchSample(accountId, recentMatches);
+  const startSec = Date.UTC(timeframe, 0, 1) / 1000;
+  const endSec = Date.UTC(timeframe + 1, 0, 1) / 1000;
+  const recentMatches = recentMatchesRaw.filter(
+    (m) => m.start_time >= startSec && m.start_time < endSec,
+  );
 
   const report = buildWrappedReport({
     accountId,
@@ -705,15 +601,10 @@ export async function fetchWrappedData(
     peers: snapshot.peers,
     recentMatches,
     heroMap,
-    dewards: parsedSample.dewards,
-    dewardsSampledMatches: parsedSample.sampledMatches,
-    firstBloods: parsedSample.firstBloods,
-    firstBloodSampledMatches: parsedSample.sampledMatches,
-    chatWheelCounts: parsedSample.chatWheelCounts,
-    chatWheelConstants,
     itemMap,
+    patchMap,
+    regionMap,
     matchItems,
-    wordCloud,
   });
 
   reportCache.set(cacheKey, report);

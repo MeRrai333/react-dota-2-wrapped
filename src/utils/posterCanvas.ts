@@ -414,7 +414,7 @@ export async function renderWrappedPoster(
     ctx.fillText('No core item data', left + 26, triviaY + 114);
   }
 
-  // Right Box: Top Chat Wheel & Dewards
+  // Right Box: Playstyle Highlights (Queue, Patch, Server/Versatility)
   const rightX = left + colW + 20;
   roundRectPath(ctx, rightX, triviaY, colW, boxH, 24);
   ctx.fillStyle = 'rgba(14, 17, 28, 0.84)';
@@ -425,34 +425,43 @@ export async function renderWrappedPoster(
 
   ctx.fillStyle = 'rgba(247, 248, 252, 0.58)';
   ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(
-    report.trivia.chatWheelSource === 'wordcloud'
-      ? 'TOP ALL-CHAT WORDS'
-      : 'TOP CHAT WHEEL',
-    rightX + 26,
-    triviaY + 46,
-  );
+  ctx.fillText('PLAYSTYLE HIGHLIGHTS', rightX + 26, triviaY + 46);
 
-  if (report.trivia.topChatWheel.length > 0) {
-    report.trivia.topChatWheel.slice(0, 3).forEach((item, idx) => {
-      const y = triviaY + 106 + idx * 58;
-      ctx.fillStyle = '#c8ff3d';
-      ctx.font = '700 22px "Space Grotesk", system-ui, sans-serif';
-      ctx.fillText(`#${idx + 1}`, rightX + 26, y);
+  const posterHighlights = [
+    {
+      tag: 'MODE',
+      text: report.trivia.queuePrimary
+        ? `${report.trivia.queuePrimary.label} • ${report.trivia.queuePrimary.sharePct.toFixed(0)}% (${report.trivia.queuePrimary.winrate.toFixed(0)}% WR)`
+        : 'Mode: N/A',
+    },
+    {
+      tag: 'POOL',
+      text: `${report.trivia.uniqueHeroes} Heroes • ${report.trivia.topAttribute ? `${report.trivia.topAttribute.label} Main` : 'All Attrs'}`,
+    },
+    {
+      tag: 'HOST',
+      text: report.trivia.homeRegion
+        ? `${report.trivia.homeRegion.name} • ${report.trivia.bestPatch ? report.trivia.bestPatch.name : `${report.trivia.homeRegion.sharePct.toFixed(0)}%`}`
+        : report.trivia.bestPatch
+          ? `${report.trivia.bestPatch.name} • ${report.trivia.bestPatch.winrate.toFixed(1)}% WR`
+          : report.trivia.schedule.personaLabel,
+    },
+  ];
 
-      ctx.fillStyle = '#f7f8fc';
-      ctx.font = '600 21px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(
-        truncateText(ctx, `${item.label} (${item.count}×)`, colW - 92),
-        rightX + 68,
-        y,
-      );
-    });
-  } else {
-    ctx.fillStyle = 'rgba(247, 248, 252, 0.72)';
-    ctx.font = '600 21px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('No parsed chat wheel data', rightX + 26, triviaY + 114);
-  }
+  posterHighlights.forEach((item, idx) => {
+    const y = triviaY + 106 + idx * 58;
+    ctx.fillStyle = '#c8ff3d';
+    ctx.font = '700 18px "JetBrains Mono", monospace';
+    ctx.fillText(item.tag, rightX + 26, y);
+
+    ctx.fillStyle = '#f7f8fc';
+    ctx.font = '600 20px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(
+      truncateText(ctx, item.text, colW - 118),
+      rightX + 94,
+      y,
+    );
+  });
 
   // Full-width Record Breakers section — unified dark-glass card styling
   const stripY = 1554;

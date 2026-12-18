@@ -1,5 +1,5 @@
 import type {
-  ChatWheelConstant,
+  AttributeBreakdownEntry,
   HeroHighlight,
   HeroLossHighlight,
   ItemHighlight,
@@ -16,11 +16,13 @@ import type {
   OpenDotaRecentMatch,
   OpenDotaTotalEntry,
   OpenDotaWinLoss,
-  OpenDotaWordCloud,
+  PatchHighlight,
+  PlayScheduleSummary,
+  QueueBreakdownEntry,
   RecentMatchSummary,
+  RegionHighlight,
   RoleBreakdownEntry,
   TimeframeOption,
-  TopChatWheelEntry,
   WrappedReport,
 } from '../types/opendota';
 
@@ -135,47 +137,6 @@ export function heroFullBodyProxyPath(heroName?: string | null): string {
     : '';
 }
 
-function humanizeChatWheelName(raw: string): string {
-  return raw
-    .replace(/^All_/, '')
-    .replace(/_/g, ' ')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .trim();
-}
-
-export function formatChatWheelLabel(
-  key: string,
-  constants: Record<string, ChatWheelConstant>,
-  heroMap: Record<number, OpenDotaHeroStat>,
-): string {
-  const entry = constants[key];
-  if (entry) {
-    if (entry.message && !entry.message.startsWith('dota_chatwheel_')) {
-      return entry.message;
-    }
-    if (entry.label && !entry.label.startsWith('dota_chatwheel_')) {
-      return entry.label;
-    }
-    if (entry.name) {
-      return humanizeChatWheelName(entry.name);
-    }
-  }
-
-  if (/^\d+$/.test(key)) {
-    const num = Number(key);
-    if (num >= 100000) {
-      const heroId = Math.floor(num / 1000);
-      const lineNum = num % 1000;
-      const hero = heroMap[heroId];
-      if (hero) {
-        return `${hero.localized_name} Voice #${lineNum}`;
-      }
-    }
-  }
-
-  return `Chat Wheel #${key}`;
-}
-
 export function formatCompact(value: number): string {
   if (!Number.isFinite(value)) return '0';
   if (Math.abs(value) >= 1_000_000) {
@@ -235,8 +196,51 @@ export function formatRankTier(
   return star > 0 ? `${medal} ${star}` : medal;
 }
 
+const ATTRIBUTE_LABELS: Record<string, string> = {
+  str: 'Strength',
+  agi: 'Agility',
+  int: 'Intelligence',
+  all: 'Universal',
+};
+
+const DAY_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
+
+const MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatRegionLabel(raw?: string): string {
+  if (!raw) return 'Unknown Region';
+  return raw
+    .replace(/^PW TELECOM /i, 'PW ')
+    .replace(/^PW UNICOM /i, 'PW ')
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .replace(/\bUs\b/g, 'US')
+    .replace(/\bPw\b/g, 'PW');
+}
+
 export function getTimeframeLabel(timeframe: TimeframeOption): string {
-  return timeframe === 'all' ? 'All Time' : String(timeframe);
+  return String(timeframe);
 }
 
 function safeDiv(num: number, den: number): number {
@@ -277,8 +281,7 @@ function deriveArchetype(params: {
   avgGpm: number;
   avgHeroDamage: number;
   avgTowerDamage: number;
-  avgObserverWards: number;
-  avgPings: number;
+  avgHeroHealing: number;
   winrate: number;
 }): { title: string; tagline: string; badge: string } {
   const {
@@ -288,16 +291,15 @@ function deriveArchetype(params: {
     avgGpm,
     avgHeroDamage,
     avgTowerDamage,
-    avgObserverWards,
-    avgPings,
+    avgHeroHealing,
     winrate,
   } = params;
 
-  if (avgObserverWards >= 5.5 && avgAssists >= 11) {
+  if (avgHeroHealing >= 2000 && avgAssists >= 11) {
     return {
-      title: 'The Vision Architect',
-      tagline: 'Every dark corner of the map bends to your ward game and saves.',
-      badge: 'MAP CONTROL',
+      title: 'The Lifeline',
+      tagline: 'Clutch saves, sustain, and teamfight resets when your cores needed one more second.',
+      badge: 'SUPPORT ANCHOR',
     };
   }
   if (avgTowerDamage >= 3200) {
@@ -328,10 +330,10 @@ function deriveArchetype(params: {
       badge: 'PLAYMAKER',
     };
   }
-  if (avgPings >= 45 || avgDeaths >= 7.5) {
+  if (avgDeaths >= 7.5 || (avgKills >= 8 && avgDeaths >= 6.5)) {
     return {
       title: 'The Beautiful Chaos',
-      tagline: 'High-octane pings, fearless initiations, zero hesitation on the buyback.',
+      tagline: 'Fearless initiations, nonstop brawls, zero hesitation on the buyback.',
       badge: 'UNFILTERED',
     };
   }
@@ -360,15 +362,10 @@ export function buildWrappedReport(input: {
   peers: OpenDotaPeer[];
   recentMatches: OpenDotaRecentMatch[];
   heroMap: Record<number, OpenDotaHeroStat>;
-  dewards: number;
-  dewardsSampledMatches: number;
-  firstBloods: number;
-  firstBloodSampledMatches: number;
-  chatWheelCounts: Record<string, number>;
-  chatWheelConstants: Record<string, ChatWheelConstant>;
   itemMap: Record<number, OpenDotaItemConstant>;
+  patchMap: Record<string, string>;
+  regionMap: Record<string, string>;
   matchItems: OpenDotaMatchItemsRow[];
-  wordCloud: OpenDotaWordCloud | null;
 }): WrappedReport {
   const {
     accountId,
@@ -381,15 +378,10 @@ export function buildWrappedReport(input: {
     peers,
     recentMatches,
     heroMap,
-    dewards,
-    dewardsSampledMatches,
-    firstBloods,
-    firstBloodSampledMatches,
-    chatWheelCounts,
-    chatWheelConstants,
     itemMap,
+    patchMap,
+    regionMap,
     matchItems,
-    wordCloud,
   } = input;
 
   const wins = Math.max(0, wl.win || 0);
@@ -418,13 +410,6 @@ export function buildWrappedReport(input: {
   const heroDamage = getTotal(totalsMap, 'hero_damage');
   const towerDamage = getTotal(totalsMap, 'tower_damage');
   const heroHealing = getTotal(totalsMap, 'hero_healing');
-  const observerWards = getTotal(totalsMap, 'purchase_ward_observer');
-  const sentryWards = getTotal(totalsMap, 'purchase_ward_sentry');
-  const tpScrolls = getTotal(totalsMap, 'purchase_tpscroll');
-  const rapiers = getTotal(totalsMap, 'purchase_rapier');
-  const courierKills = getTotal(totalsMap, 'courier_kills');
-  const pings = getTotal(totalsMap, 'pings');
-  const stuns = getTotal(totalsMap, 'stuns');
 
   const radiantBucket = counts.is_radiant?.['1'] ?? { games: 0, win: 0 };
   const direBucket = counts.is_radiant?.['0'] ?? { games: 0, win: 0 };
@@ -646,7 +631,7 @@ export function buildWrappedReport(input: {
       };
     });
 
-  // Match Records & Streaks across matches in range
+  // Match Records & Streaks across ALL matches in range
   const chronoMatches = [...matchItems].sort(
     (a, b) => (a.start_time || 0) - (b.start_time || 0),
   );
@@ -658,10 +643,19 @@ export function buildWrappedReport(input: {
   let bestKillsRow: OpenDotaMatchItemsRow | null = null;
   let bestDeathsRow: OpenDotaMatchItemsRow | null = null;
   let bestDurationRow: OpenDotaMatchItemsRow | null = null;
-  let tripleKills = 0;
-  let ultraKills = 0;
-  let rampages = 0;
-  let parsedMultiKillMatches = 0;
+  let fastestWinRow: OpenDotaMatchItemsRow | null = null;
+  let bestKdaRow: OpenDotaMatchItemsRow | null = null;
+  let bestKdaRatio = -1;
+  let bestAssistsRow: OpenDotaMatchItemsRow | null = null;
+
+  const hourWindowStats = [
+    { personaLabel: 'Night Owl', peakWindowLabel: '12 AM – 6 AM', games: 0 },
+    { personaLabel: 'Early Bird', peakWindowLabel: '6 AM – 12 PM', games: 0 },
+    { personaLabel: 'Afternoon Grinder', peakWindowLabel: '12 PM – 6 PM', games: 0 },
+    { personaLabel: 'Prime Time Queue', peakWindowLabel: '6 PM – 12 AM', games: 0 },
+  ];
+  const dayStats = Array.from({ length: 7 }, () => ({ games: 0, win: 0 }));
+  const monthStats = Array.from({ length: 12 }, () => ({ games: 0 }));
 
   for (const m of chronoMatches) {
     const isWin = (m.player_slot < 128) === Boolean(m.radiant_win);
@@ -675,20 +669,22 @@ export function buildWrappedReport(input: {
       if (curLose > maxLoseStreak) maxLoseStreak = curLose;
     }
 
-    if (m.multi_kills && typeof m.multi_kills === 'object') {
-      parsedMultiKillMatches += 1;
-      for (const [kStr, cnt] of Object.entries(m.multi_kills)) {
-        const tier = Number(kStr);
-        const count = Number(cnt) || 0;
-        if (count <= 0) continue;
-        if (tier === 3) tripleKills += count;
-        else if (tier === 4) ultraKills += count;
-        else if (tier >= 5) rampages += count;
+    if (m.start_time > 0) {
+      const date = new Date(m.start_time * 1000);
+      const bucketIdx = Math.floor(date.getHours() / 6);
+      if (hourWindowStats[bucketIdx]) {
+        hourWindowStats[bucketIdx].games += 1;
       }
+      const dayIdx = date.getDay();
+      dayStats[dayIdx].games += 1;
+      if (isWin) dayStats[dayIdx].win += 1;
+      const monthIdx = date.getMonth();
+      monthStats[monthIdx].games += 1;
     }
 
     const mk = m.kills ?? -1;
     const md = m.deaths ?? -1;
+    const ma = m.assists ?? -1;
     const mdur = m.duration ?? -1;
 
     if (
@@ -714,6 +710,39 @@ export function buildWrappedReport(input: {
     if (mdur > 0 && (!bestDurationRow || mdur > (bestDurationRow.duration ?? 0))) {
       bestDurationRow = m;
     }
+
+    if (
+      isWin &&
+      mdur > 0 &&
+      (!fastestWinRow || mdur < (fastestWinRow.duration ?? Infinity))
+    ) {
+      fastestWinRow = m;
+    }
+
+    if (mk >= 0 && md >= 0 && ma >= 0) {
+      const ratio = (mk + ma) / Math.max(1, md);
+      const contrib = mk + ma;
+      const prevContrib =
+        (bestKdaRow?.kills ?? 0) + (bestKdaRow?.assists ?? 0);
+      if (
+        !bestKdaRow ||
+        ratio > bestKdaRatio ||
+        (ratio === bestKdaRatio && contrib > prevContrib)
+      ) {
+        bestKdaRow = m;
+        bestKdaRatio = ratio;
+      }
+    }
+
+    if (
+      ma >= 0 &&
+      (!bestAssistsRow ||
+        ma > (bestAssistsRow.assists ?? -1) ||
+        (ma === (bestAssistsRow.assists ?? -1) &&
+          (m.kills ?? 0) > (bestAssistsRow.kills ?? 0)))
+    ) {
+      bestAssistsRow = m;
+    }
   }
 
   const toRecordHighlight = (
@@ -735,18 +764,18 @@ export function buildWrappedReport(input: {
     };
   };
 
+  const bestKdaHighlight = toRecordHighlight(bestKdaRow);
   const records = {
     maxWinStreak,
     maxLoseStreak,
-    firstBloods,
-    firstBloodSampledMatches,
-    tripleKills,
-    ultraKills,
-    rampages,
-    parsedMultiKillMatches,
     mostKillsMatch: toRecordHighlight(bestKillsRow),
     mostDeathsMatch: toRecordHighlight(bestDeathsRow),
     longestMatch: toRecordHighlight(bestDurationRow),
+    fastestWinMatch: toRecordHighlight(fastestWinRow),
+    bestKdaMatch: bestKdaHighlight
+      ? { ...bestKdaHighlight, kdaRatio: bestKdaRatio }
+      : null,
+    mostAssistsMatch: toRecordHighlight(bestAssistsRow),
   };
 
   // Top duo peer strictly from the scoped date-range peers response
@@ -808,45 +837,184 @@ export function buildWrappedReport(input: {
     avgGpm: gpm.avg,
     avgHeroDamage: heroDamage.avg,
     avgTowerDamage: towerDamage.avg,
-    avgObserverWards: observerWards.avg,
-    avgPings: pings.avg,
+    avgHeroHealing: heroHealing.avg,
     winrate,
   });
 
-  // Top 3 Chat Wheel (from sampled parsed matches, falling back to OpenDota all-chat word cloud)
-  let topChatWheel: TopChatWheelEntry[] = Object.entries(chatWheelCounts)
-    .filter(([, count]) => count > 0)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([key, count]) => ({
-      key,
-      label: formatChatWheelLabel(key, chatWheelConstants, heroMap),
-      count,
+  // Queue Breakdown (Ranked, Unranked, Turbo, Other) across all matches
+  const turboBucket = counts.game_mode?.['23'] ?? { games: 0, win: 0 };
+  const rankedBuckets = ['5', '6', '7'].map(
+    (k) => counts.lobby_type?.[k] ?? { games: 0, win: 0 },
+  );
+  const rankedGames = rankedBuckets.reduce((sum, b) => sum + b.games, 0);
+  const rankedWin = Math.min(
+    rankedGames,
+    rankedBuckets.reduce((sum, b) => sum + b.win, 0),
+  );
+  const normalLobby = counts.lobby_type?.['0'] ?? { games: 0, win: 0 };
+  const unrankedGames = Math.max(0, normalLobby.games - turboBucket.games);
+  const unrankedWin = Math.min(
+    unrankedGames,
+    Math.max(0, normalLobby.win - turboBucket.win),
+  );
+  const knownGames = rankedGames + turboBucket.games + unrankedGames;
+  const otherGames = Math.max(0, totalGames - knownGames);
+  const otherWin = Math.min(
+    otherGames,
+    Math.max(0, wins - rankedWin - turboBucket.win - unrankedWin),
+  );
+  const queueTotal = Math.max(1, knownGames + otherGames);
+
+  const rawQueues = [
+    { key: 'ranked', label: 'Ranked', games: rankedGames, win: rankedWin },
+    { key: 'turbo', label: 'Turbo', games: turboBucket.games, win: turboBucket.win },
+    { key: 'unranked', label: 'Unranked', games: unrankedGames, win: unrankedWin },
+    { key: 'other', label: 'Event / Other', games: otherGames, win: otherWin },
+  ].filter((q) => q.games > 0);
+
+  const queueBreakdown: QueueBreakdownEntry[] = rawQueues
+    .sort((a, b) => b.games - a.games)
+    .map((q) => ({
+      ...q,
+      sharePct: safeDiv(q.games * 100, queueTotal),
+      winrate: safeDiv(q.win * 100, q.games),
     }));
+  const queuePrimary = queueBreakdown[0] ?? null;
 
-  let chatWheelSource: 'chatwheel' | 'wordcloud' | 'none' =
-    topChatWheel.length > 0 ? 'chatwheel' : 'none';
+  // Hero Versatility & Attribute Affinity across all matches
+  const uniqueHeroes = playedHeroes.length;
+  const totalHeroRoster = Object.keys(heroMap).length;
+  const top3HeroGames = playedHeroes
+    .slice(0, 3)
+    .reduce((sum, h) => sum + h.games, 0);
+  const top3HeroSharePct = safeDiv(top3HeroGames * 100, totalHeroGames);
 
-  if (topChatWheel.length === 0 && wordCloud?.my_word_counts) {
-    const wordEntries = Object.entries(wordCloud.my_word_counts)
-      .filter(
-        ([word, count]) =>
-          count > 0 &&
-          word.trim().length >= 2 &&
-          /[\p{L}\p{N}]/u.test(word),
-      )
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3);
+  const attrAgg = new Map<string, { games: number; win: number }>();
+  for (const h of playedHeroes) {
+    const attr = heroMap[h.hero_id]?.primary_attr ?? 'all';
+    const cur = attrAgg.get(attr) ?? { games: 0, win: 0 };
+    cur.games += h.games;
+    cur.win += h.win;
+    attrAgg.set(attr, cur);
+  }
+  const attributeBreakdown: AttributeBreakdownEntry[] = Array.from(
+    attrAgg.entries(),
+  )
+    .sort((a, b) => b[1].games - a[1].games)
+    .map(([attr, stats]) => ({
+      attr,
+      label: ATTRIBUTE_LABELS[attr] ?? attr.toUpperCase(),
+      games: stats.games,
+      win: stats.win,
+      sharePct: safeDiv(stats.games * 100, totalHeroGames),
+      winrate: safeDiv(stats.win * 100, stats.games),
+    }));
+  const topAttribute = attributeBreakdown[0] ?? null;
 
-    if (wordEntries.length > 0) {
-      topChatWheel = wordEntries.map(([word, count]) => ({
-        key: word,
-        label: `"${word}"`,
-        count,
-      }));
-      chatWheelSource = 'wordcloud';
+  // Best Patch (highest winrate with >=10 games, falling back to >=5 then >=1)
+  let bestPatch: PatchHighlight | null = null;
+  if (counts.patch) {
+    const patchEntries = Object.entries(counts.patch).filter(
+      ([, bucket]) => bucket.games > 0,
+    );
+    const patchPool = pickMinSamplePool(
+      patchEntries,
+      ([, bucket]) => bucket.games,
+      [10, 5, 1],
+    );
+    patchPool.sort((a, b) => {
+      const wrA = safeDiv(a[1].win, a[1].games);
+      const wrB = safeDiv(b[1].win, b[1].games);
+      if (wrA !== wrB) return wrB - wrA;
+      return b[1].games - a[1].games;
+    });
+    const topPatch = patchPool[0];
+    if (topPatch) {
+      const [id, bucket] = topPatch;
+      const version = patchMap[id];
+      bestPatch = {
+        id,
+        name: version ? `Patch ${version}` : `Patch #${id}`,
+        games: bucket.games,
+        win: bucket.win,
+        winrate: safeDiv(bucket.win * 100, bucket.games),
+      };
     }
   }
+
+  // Home Server / Region (most played region)
+  let homeRegion: RegionHighlight | null = null;
+  if (counts.region) {
+    const regionEntries = Object.entries(counts.region)
+      .filter(([, bucket]) => bucket.games > 0)
+      .sort((a, b) => b[1].games - a[1].games);
+    const totalRegionGames = regionEntries.reduce(
+      (sum, [, bucket]) => sum + bucket.games,
+      0,
+    );
+    const topRegion = regionEntries[0];
+    if (topRegion) {
+      const [id, bucket] = topRegion;
+      homeRegion = {
+        id,
+        name: formatRegionLabel(regionMap[id] ?? `Region #${id}`),
+        games: bucket.games,
+        win: bucket.win,
+        sharePct: safeDiv(bucket.games * 100, totalRegionGames),
+        winrate: safeDiv(bucket.win * 100, bucket.games),
+      };
+    }
+  }
+
+  // Play Schedule & Completion Rate
+  const totalScheduleMatches = chronoMatches.length;
+  const topHourWindow = [...hourWindowStats].sort((a, b) => b.games - a.games)[0];
+  const dayPool = dayStats
+    .map((stats, idx) => ({ idx, ...stats }))
+    .filter((d) => d.games > 0);
+  const reliableDays = dayPool.filter((d) => d.games >= 5);
+  const bestDayPool = reliableDays.length > 0 ? reliableDays : dayPool;
+  bestDayPool.sort((a, b) => {
+    const wrA = safeDiv(a.win, a.games);
+    const wrB = safeDiv(b.win, b.games);
+    if (wrA !== wrB) return wrB - wrA;
+    return b.games - a.games;
+  });
+  const bestDay = bestDayPool[0] ?? null;
+
+  const busiestMonth = monthStats
+    .map((stats, idx) => ({ idx, ...stats }))
+    .filter((m) => m.games > 0)
+    .sort((a, b) => b.games - a.games)[0] ?? null;
+
+  let abandonCount = 0;
+  if (counts.leaver_status) {
+    for (const key of ['2', '3', '4', '5', '6']) {
+      abandonCount += counts.leaver_status[key]?.games ?? 0;
+    }
+  }
+  const completionPct = safeDiv(
+    Math.max(0, totalGames - abandonCount) * 100,
+    totalGames,
+  );
+
+  const schedule: PlayScheduleSummary = {
+    personaLabel:
+      totalScheduleMatches > 0 ? topHourWindow.personaLabel : 'No Match Times',
+    peakWindowLabel:
+      totalScheduleMatches > 0 ? topHourWindow.peakWindowLabel : 'N/A',
+    peakWindowPct: safeDiv(
+      topHourWindow?.games ? topHourWindow.games * 100 : 0,
+      totalScheduleMatches,
+    ),
+    bestDayLabel: bestDay ? DAY_NAMES[bestDay.idx] : null,
+    bestDayWinrate: bestDay ? safeDiv(bestDay.win * 100, bestDay.games) : 0,
+    bestDayGames: bestDay?.games ?? 0,
+    busiestMonthLabel: busiestMonth ? MONTH_NAMES[busiestMonth.idx] : null,
+    busiestMonthGames: busiestMonth?.games ?? 0,
+    completionPct,
+    abandonCount,
+  };
 
   return {
     accountId,
@@ -909,19 +1077,17 @@ export function buildWrappedReport(input: {
       totalDenies: denies.sum,
     },
     trivia: {
-      observerWards: observerWards.sum,
-      sentryWards: sentryWards.sum,
-      totalWards: observerWards.sum + sentryWards.sum,
       denies: denies.sum,
-      dewards,
-      dewardsSampledMatches,
-      tpScrolls: tpScrolls.sum,
-      rapiers: rapiers.sum,
-      courierKills: courierKills.sum,
-      pings: pings.sum,
-      stunsSeconds: stuns.sum,
-      topChatWheel,
-      chatWheelSource,
+      queuePrimary,
+      queueBreakdown,
+      uniqueHeroes,
+      totalHeroRoster,
+      top3HeroSharePct,
+      topAttribute,
+      attributeBreakdown,
+      bestPatch,
+      homeRegion,
+      schedule,
     },
     archetype,
     topPeer,
