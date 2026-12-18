@@ -63,6 +63,10 @@ export class OpenDotaError extends Error {
   }
 }
 
+export function isValidPositiveInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
 export function parseAccountIdInput(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -358,6 +362,7 @@ async function fetchRecentMatches(
 async function fetchMatchDetailSafe(
   matchId: number,
 ): Promise<OpenDotaMatchDetail | null> {
+  if (!isValidPositiveInt(matchId)) return null;
   if (matchDetailCache.has(matchId)) {
     return matchDetailCache.get(matchId) ?? null;
   }
@@ -609,6 +614,9 @@ export async function fetchWrappedData(
   accountId: number,
   timeframe: TimeframeOption,
 ): Promise<WrappedReport> {
+  if (!isValidPositiveInt(accountId)) {
+    throw new OpenDotaError('Invalid Steam account ID.');
+  }
   const cacheKey = `${accountId}:${timeframe}`;
   const cached = reportCache.get(cacheKey);
   if (cached) return cached;

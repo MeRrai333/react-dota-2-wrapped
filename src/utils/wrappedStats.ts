@@ -80,28 +80,57 @@ function isConsumableOrIgnoredItem(item?: OpenDotaItemConstant): boolean {
   return IGNORED_CONSUMABLE_KEYS.has(item.key);
 }
 
+export function sanitizeHttpsUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function heroImageUrl(path?: string | null): string {
   if (!path) return '';
-  const clean = path.replace(/\?$/, '');
-  return clean.startsWith('http') ? clean : `${STEAM_ASSET_BASE}${clean}`;
+  const clean = path.replace(/\?$/, '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('http://') || clean.startsWith('https://')) {
+    return sanitizeHttpsUrl(clean) ?? '';
+  }
+  if (!clean.startsWith('/') || clean.startsWith('//') || clean.includes('..')) {
+    return '';
+  }
+  return `${STEAM_ASSET_BASE}${clean}`;
 }
 
 export function heroFullBodyUrl(heroName?: string | null): string {
   if (!heroName) return '';
   const shortName = heroName.replace(/^npc_dota_hero_/, '').trim();
-  return shortName ? `${HERO_RENDER_BASE}/${shortName}.png` : '';
+  return /^[a-z0-9_]+$/i.test(shortName)
+    ? `${HERO_RENDER_BASE}/${shortName}.png`
+    : '';
 }
 
 export function heroImageProxyPath(path?: string | null): string {
   if (!path) return '';
-  const clean = path.replace(/\?.*$/, '');
-  return clean.startsWith('/') ? `${PROXY_PREFIX}${clean}` : '';
+  const clean = path.replace(/\?.*$/, '').trim();
+  if (
+    !clean.startsWith('/') ||
+    clean.startsWith('//') ||
+    clean.includes('..') ||
+    clean.includes('\\')
+  ) {
+    return '';
+  }
+  return `${PROXY_PREFIX}${clean}`;
 }
 
 export function heroFullBodyProxyPath(heroName?: string | null): string {
   if (!heroName) return '';
   const shortName = heroName.replace(/^npc_dota_hero_/, '').trim();
-  return shortName
+  return /^[a-z0-9_]+$/i.test(shortName)
     ? `${PROXY_PREFIX}/apps/dota2/videos/dota_react/heroes/renders/${shortName}.png`
     : '';
 }
@@ -733,7 +762,7 @@ export function buildWrappedReport(input: {
     ? {
         accountId: bestPeer.account_id,
         name: bestPeer.personaname || bestPeer.name || `Player ${bestPeer.account_id}`,
-        avatarUrl: bestPeer.avatarfull || bestPeer.avatar || null,
+        avatarUrl: sanitizeHttpsUrl(bestPeer.avatarfull || bestPeer.avatar),
         withGames: bestPeer.with_games,
         withWin: bestPeer.with_win,
         withWinrate: safeDiv(bestPeer.with_win * 100, bestPeer.with_games),
@@ -827,8 +856,10 @@ export function buildWrappedReport(input: {
       displayName,
       personaName,
       proName,
-      avatarUrl: profile?.avatarfull || profile?.avatarmedium || profile?.avatar || null,
-      profileUrl: profile?.profileurl || null,
+      avatarUrl: sanitizeHttpsUrl(
+        profile?.avatarfull || profile?.avatarmedium || profile?.avatar,
+      ),
+      profileUrl: sanitizeHttpsUrl(profile?.profileurl),
       countryCode: profile?.loccountrycode || null,
       rankLabel: formatRankTier(player.rank_tier, player.leaderboard_rank),
       hasPlus: Boolean(profile?.plus),

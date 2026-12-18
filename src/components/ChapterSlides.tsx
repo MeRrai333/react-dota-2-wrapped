@@ -126,15 +126,17 @@ function RecordMatchCard({
             {record.isWin ? 'WIN' : 'LOSS'}
           </span>
           <span>{formatShortDate(record.startTime)}</span>
-          <a
-            href={`https://www.opendota.com/matches/${record.matchId}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="record-link"
-          >
-            <span>Match</span>
-            <ExternalLink size={12} aria-hidden="true" />
-          </a>
+          {Number.isSafeInteger(record.matchId) && record.matchId > 0 && (
+            <a
+              href={`https://www.opendota.com/matches/${record.matchId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="record-link"
+            >
+              <span>Match</span>
+              <ExternalLink size={12} aria-hidden="true" />
+            </a>
+          )}
         </div>
       )}
     </div>

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, Loader2, Search, Sparkles, X } from 'lucide-react';
-import { parseAccountIdInput, searchPlayers } from '../api/opendota';
+import { isValidPositiveInt, parseAccountIdInput, searchPlayers } from '../api/opendota';
 import { AVAILABLE_YEARS } from '../types/opendota';
 import type { OpenDotaSearchResult, TimeframeOption } from '../types/opendota';
+import { sanitizeHttpsUrl } from '../utils/wrappedStats';
 import type { AppRoute } from './InfoPages';
 import '../styles/landing.css';
 
@@ -95,7 +96,7 @@ export function LandingScreen({
       return;
     }
 
-    if (searchResults.length > 0) {
+    if (searchResults.length > 0 && isValidPositiveInt(searchResults[0].account_id)) {
       setDropdownOpen(false);
       onSelectPlayer(searchResults[0].account_id, timeframe);
       return;
@@ -107,6 +108,7 @@ export function LandingScreen({
   }
 
   function handlePickResult(result: OpenDotaSearchResult) {
+    if (!isValidPositiveInt(result.account_id)) return;
     setQuery(result.personaname || String(result.account_id));
     setDropdownOpen(false);
     setLocalError(null);
@@ -187,34 +189,37 @@ export function LandingScreen({
                     No matching players found. Try pasting a numeric Steam ID.
                   </div>
                 ) : (
-                  searchResults.map((result) => (
-                    <button
-                      key={result.account_id}
-                      type="button"
-                      role="option"
-                      aria-selected={false}
-                      className="search-option"
-                      onClick={() => handlePickResult(result)}
-                    >
-                      {result.avatarfull ? (
-                        <img
-                          src={result.avatarfull}
-                          alt=""
-                          className="search-option-avatar"
-                        />
-                      ) : (
-                        <div className="search-option-avatar" aria-hidden="true" />
-                      )}
-                      <span className="search-option-meta">
-                        <span className="search-option-name">
-                          {result.personaname || 'Anonymous Player'}
+                  searchResults.map((result) => {
+                    const avatarSrc = sanitizeHttpsUrl(result.avatarfull);
+                    return (
+                      <button
+                        key={result.account_id}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className="search-option"
+                        onClick={() => handlePickResult(result)}
+                      >
+                        {avatarSrc ? (
+                          <img
+                            src={avatarSrc}
+                            alt=""
+                            className="search-option-avatar"
+                          />
+                        ) : (
+                          <div className="search-option-avatar" aria-hidden="true" />
+                        )}
+                        <span className="search-option-meta">
+                          <span className="search-option-name">
+                            {result.personaname || 'Anonymous Player'}
+                          </span>
+                          <span className="search-option-id tabular-nums">
+                            ID {result.account_id}
+                          </span>
                         </span>
-                        <span className="search-option-id tabular-nums">
-                          ID {result.account_id}
-                        </span>
-                      </span>
-                    </button>
-                  ))
+                      </button>
+                    );
+                  })
                 )}
               </div>
             )}
